@@ -23,6 +23,18 @@ A custom [Linux](https://en.wikipedia.org/wiki/Linux) / Android kernel built for
 
 > ⚠️ **Warning:** Flashing a custom kernel carries a risk of bootloops or soft-bricking. You **must** take a full backup of at least your `boot.img` (or your entire device) before proceeding. Unlocking your bootloader and flashing custom kernels will also trip Knox.
 
+### 0. Uninstall Magisk (If Installed)
+
+Because this kernel comes with **KernelSU-Next** built in, you should uninstall **Magisk** first to avoid root conflicts or bootloops.
+
+- **From inside Android (Recommended):**
+  1. Open the **Magisk** app.
+  2. Tap **Uninstall Magisk** → **Complete Uninstall**.
+  3. Let it restore the stock `boot.img` and reboot (or flash your ROM's stock `boot.img` right after if you want to be extra clean).
+- **From Custom Recovery (Alternative):**
+  1. Rename your `Magisk-vXX.X.apk` file to `uninstall.zip`.
+  2. Flash `uninstall.zip` in TWRP or sideload it via LineageOS Recovery.
+
 ### 1. Download the Files
 
 Download both of the following from the [Releases](https://github.com/aserdevyt2/a21s-kernel/releases/) page:
@@ -75,6 +87,60 @@ Download both of the following from the [Releases](https://github.com/aserdevyt2
 1. Once Android boots up, open your file manager and locate the **KernelSU-Next `.apk`** you downloaded.
 2. Tap it to install (allow "Install from unknown sources" if prompted).
 3. Open **KernelSU-Next** to confirm the kernel is active and working.
+
+## Building from Source
+
+You can compile this kernel yourself on a Linux PC (or inside Debian `proot-distro` on Termux).
+
+### 1. Install Build Dependencies
+
+On Debian/Ubuntu:
+```bash
+sudo apt update && sudo apt install -y \
+  git build-essential bc bison flex libssl-dev libelf-dev \
+  clang lld llvm llvm-dev cpio unzip zip python3
+```
+
+### 2. Clone the Repository
+
+```bash
+git clone --depth=1 https://github.com/aserdevyt2/a21s-kernel.git
+cd a21s-kernel
+```
+
+### 3. Configure and Build
+
+```bash
+export ARCH=arm64
+export SUBARCH=arm64
+
+# Generate defconfig
+make O=out ARCH=arm64 exynos850-a21snsxx_defconfig
+
+# Compile the kernel with Clang
+make -j$(nproc) O=out ARCH=arm64 \
+  CC=clang \
+  LLVM=1 \
+  LLVM_IAS=1 \
+  CROSS_COMPILE=aarch64-linux-gnu- \
+  CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+  2>&1 | tee build.log
+```
+
+*(Note: If you're building on a phone/Termux with low RAM, swap `-j$(nproc)` for `-j2` so it doesn't run out of memory.)*
+
+### 4. Package with AnyKernel3
+
+Once the build finishes, check that `out/arch/arm64/boot/Image` (or `Image.gz`) was created cleanly, then clone **AnyKernel3** and package it:
+
+```bash
+git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git
+cp out/arch/arm64/boot/Image AnyKernel3/
+cd AnyKernel3
+zip -r9 ../A21s-Kernel-AnyKernel3.zip * -x .git README.md
+```
+
+Your flashable zip will be ready one folder up as `A21s-Kernel-AnyKernel3.zip`.
 
 ## License
 
