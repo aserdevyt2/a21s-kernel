@@ -90,16 +90,23 @@ Download both of the following from the [Releases](https://github.com/aserdevyt2
 
 ## Building from Source
 
-You can compile this kernel yourself on a Linux PC (or inside Debian `proot-distro` on Termux).
+You can compile this kernel yourself on an **x86_64 Arch Linux** host, on **Debian/Ubuntu**, or inside a Linux chroot/container (`proot-distro` on Termux).
 
 ### 1. Install Build Dependencies
 
-On Debian/Ubuntu:
-```bash
-sudo apt update && sudo apt install -y \
-  git build-essential bc bison flex libssl-dev libelf-dev \
-  clang lld llvm llvm-dev cpio unzip zip python3
-```
+- **On x86_64 Arch Linux (Cross-compiling for `arm64`):**
+  ```bash
+  sudo pacman -Syu --needed \
+    base-devel clang lld llvm aarch64-linux-gnu-gcc \
+    aarch64-linux-gnu-binutils arm-none-eabi-gcc bc flex bison \
+    openssl pahole libelf cpio unzip zip python3 git
+  ```
+- **On Debian / Ubuntu (or `proot-distro`):**
+  ```bash
+  sudo apt update && sudo apt install -y \
+    git build-essential bc bison flex libssl-dev libelf-dev \
+    clang lld llvm llvm-dev cpio unzip zip python3
+  ```
 
 ### 2. Clone the Repository
 
@@ -108,30 +115,62 @@ git clone --depth=1 https://github.com/aserdevyt2/a21s-kernel.git
 cd a21s-kernel
 ```
 
-### 3. Configure and Build
+### 3. Configure KernelSU, Manual Hooks, SuSFS & Disable LLVM LTO
+
+Generate the base config for the Galaxy A21s, then enable **KernelSU**, **manual hooks**, and **SuSFS**, while disabling **LLVM LTO** (`CONFIG_LTO_NONE=y`) so linking doesn't stall or run out of memory on lower-resource machines:
 
 ```bash
 export ARCH=arm64
 export SUBARCH=arm64
 
-# Generate defconfig
+# Generate base defconfig
 make O=out ARCH=arm64 exynos850-a21snsxx_defconfig
 
-# Compile the kernel with Clang
-make -j$(nproc) O=out ARCH=arm64 \
-  CC=clang \
-  LLVM=1 \
-  LLVM_IAS=1 \
-  CROSS_COMPILE=aarch64-linux-gnu- \
-  CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-  2>&1 | tee build.log
+# Enable KernelSU, manual hooks, and SuSFS; disable LLVM LTO
+scripts/config --file out/.config \
+  -e CONFIG_KSU \
+  -e CONFIG_KSU_MANUAL_HOOK \
+  -e CONFIG_KSU_SUSFS \
+  --set-val CONFIG_LTO_NONE y \
+  -d CONFIG_LTO_CLANG \
+  -d CONFIG_LTO_CLANG_THIN \
+  -d CONFIG_LTO_CLANG_FULL
+
+# Sync config options cleanly
+make O=out ARCH=arm64 olddefconfig
 ```
 
-*(Note: If you're building on a phone/Termux with low RAM, swap `-j$(nproc)` for `-j2` so it doesn't run out of memory.)*
+> 💡 **Tip:** If your kernel source uses different Kconfig symbol names (for example `CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT` or `CONFIG_LTO=n`), inspect `out/.config` or run `make O=out ARCH=arm64 menuconfig` to verify your options before compiling.
 
-### 4. Package with AnyKernel3
+### 4. Compile the Kernel
 
-Once the build finishes, check that `out/arch/arm64/boot/Image` (or `Image.gz`) was created cleanly, then clone **AnyKernel3** and package it:
+- **On x86_64 Arch Linux (using `aarch64-linux-gnu-` cross-toolchain + LLVM):**
+  ```bash
+  make -j$(nproc) O=out ARCH=arm64 \
+    CC=clang \
+    LD=ld.lld \
+    AR=llvm-ar \
+    NM=llvm-nm \
+    OBJCOPY=llvm-objcopy \
+    OBJDUMP=llvm-objdump \
+    STRIP=llvm-strip \
+    CROSS_COMPILE=aarch64-linux-gnu- \
+    2>&1 | tee build.log
+  ```
+- **On Debian / Ubuntu (or Termux/proot — use `-j2` if RAM is tight):**
+  ```bash
+  make -j$(nproc) O=out ARCH=arm64 \
+    CC=clang \
+    LLVM=1 \
+    LLVM_IAS=1 \
+    CROSS_COMPILE=aarch64-linux-gnu- \
+    CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+    2>&1 | tee build.log
+  ```
+
+### 5. Package with AnyKernel3
+
+Once the build finishes, verify that `out/arch/arm64/boot/Image` (or `Image.gz`) was built cleanly, then clone **AnyKernel3** and create your flashable zip:
 
 ```bash
 git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git
